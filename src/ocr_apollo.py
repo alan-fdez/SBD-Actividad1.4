@@ -25,11 +25,22 @@ DIR_IMAGENES = RAIZ / "output" / "images"
 # ---------------------------------------------------------------------------
 # Coordenadas de la tabla (en píxeles de la imagen original, 1571x1196).
 # Se obtuvieron buscando las filas/columnas de píxeles casi totalmente negras,
-# que corresponden a las líneas de la tabla. Se deja un pequeño margen para
-# no incluir el propio trazo de la línea en el recorte.
+# que corresponden a las líneas de la tabla. El escaneo está ligeramente
+# inclinado, así que cada línea ocupa varios píxeles según dónde se mida
+# (p. ej. la línea bajo la cabecera va de y=253 a y=264); se deja margen
+# suficiente para no incluir ningún trazo en el recorte.
 # ---------------------------------------------------------------------------
-CUERPO_Y1, CUERPO_Y2 = 263, 1083   # entre la línea bajo la cabecera y el pie
-CUERPO_X1, CUERPO_X2 = 125, 1400   # entre los bordes izquierdo y derecho
+CUERPO_Y1, CUERPO_Y2 = 267, 1080   # entre la línea bajo la cabecera y el pie
+CUERPO_X1, CUERPO_X2 = 130, 1400   # entre los bordes izquierdo y derecho
+
+# Límites horizontales (x) de cada columna. Las líneas separadoras están algo
+# inclinadas por el escaneo (x=271-278 y x=896-905 según la altura), así que
+# el margen es mayor; entre línea y texto hay >25 px de blanco, no se pierde nada.
+COLUMNAS = {
+    "time":    (130, 268),   # el borde exterior también llega hasta x=125 abajo
+    "event":   (281, 893),
+    "remarks": (908, 1400),
+}
 
 
 def guardar_y_mostrar(imagen, nombre: str, titulo: str, mostrar: bool) -> None:
@@ -70,6 +81,17 @@ def main() -> None:
     guardar_y_mostrar(tabla, "01_tabla_recortada.png",
                       "Cuerpo de la tabla recortado", args.mostrar)
     print("Tabla recortada:", tabla.shape)
+
+    # --- Paso 2.3: separar las columnas -----------------------------------
+    # Un recorte por columna (TIME, EVENT, REMARKS). Así eliminamos las líneas
+    # verticales y Tesseract no mezcla el texto de columnas distintas.
+    # Se recorta desde la imagen original para usar coordenadas absolutas.
+    columnas = {}
+    for i, (nombre, (x1, x2)) in enumerate(COLUMNAS.items(), start=1):
+        columnas[nombre] = img[CUERPO_Y1:CUERPO_Y2, x1:x2]
+        guardar_y_mostrar(columnas[nombre], f"02_{i}_columna_{nombre}.png",
+                          f"Columna {nombre.upper()}", args.mostrar)
+        print(f"Columna {nombre}:", columnas[nombre].shape)
 
 
 if __name__ == "__main__":
