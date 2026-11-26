@@ -87,6 +87,66 @@ def preprocesar(imagen, escala: float = 2.0):
     return binaria, umbral
 
 
+def lineas_con_posicion(binaria, config: str) -> list[dict]:
+    """OCR con posición: devuelve cada línea de texto con su caja vertical.
+
+    image_to_data devuelve una entrada por palabra con su bounding box y los
+    índices (bloque, párrafo, línea) a los que pertenece. Agrupamos las
+    palabras por línea y nos quedamos con el borde superior/inferior.
+    """
+    datos = pytesseract.image_to_data(Image.fromarray(binaria), lang="eng",
+                                      config=config,
+                                      output_type=pytesseract.Output.DICT)
+    lineas = {}
+    for i, palabra in enumerate(datos["text"]):
+        if not palabra.strip():          # entradas vacías = bloques/líneas
+            continue
+        clave = (datos["block_num"][i], datos["par_num"][i], datos["line_num"][i])
+        arriba = datos["top"][i]
+        abajo = arriba + datos["height"][i]
+        linea = lineas.setdefault(clave, {"top": arriba, "bottom": abajo, "palabras": []})
+        linea["top"] = min(linea["top"], arriba)
+        linea["bottom"] = max(linea["bottom"], abajo)
+        linea["palabras"].append(palabra)
+
+    resultado = [{"top": l["top"], "bottom": l["bottom"],
+                  "texto": " ".join(l["palabras"])} for l in lineas.values()]
+    return sorted(resultado, key=lambda l: l["top"])
+
+
+def unir_lineas_partidas(lineas: list[dict], hueco_max: int = 15) -> list[dict]:
+    """Une líneas que son continuación de la anterior (mismo texto partido).
+
+    Medido en la imagen escalada x2: entre líneas de un mismo texto hay
+    2-7 px de hueco; entre filas distintas de la tabla, 27 px o más.
+    """
+    bloques = []
+    for linea in lineas:
+        if bloques and linea["top"] - bloques[-1]["bottom"] < hueco_max:
+            bloques[-1]["texto"] += " " + linea["texto"]
+            bloques[-1]["bottom"] = linea["bottom"]
+        else:
+            # el centro de la PRIMERA línea es el que se alinea con su fila
+            bloques.append({**linea, "centro": (linea["top"] + linea["bottom"]) / 2})
+    return bloques
+
+
+def construir_filas(tiempos: list[dict], *otras_columnas: list[dict]) -> list[list[str]]:
+    """Alinea las columnas fila a fila usando la coordenada vertical.
+
+    Cada línea de TIME es una fila. Cada bloque de las demás columnas se
+    asigna a la fila cuyo centro vertical está más cerca. Funciona porque
+    todas las columnas se recortaron con la misma altura (paso 2.3).
+    """
+    filas = [[t["texto"]] + [""] * len(otras_columnas) for t in tiempos]
+    for c, bloques in enumerate(otras_columnas, start=1):
+        for bloque in bloques:
+            fila = min(range(len(tiempos)),
+                       key=lambda i: abs(tiempos[i]["centro"] - bloque["centro"]))
+            filas[fila][c] = (filas[fila][c] + " " + bloque["texto"]).strip()
+    return filas
+
+
 def guardar_y_mostrar(imagen, nombre: str, titulo: str, mostrar: bool) -> None:
     """Guarda la imagen en output/images/ y opcionalmente la muestra."""
     cv2.imwrite(str(DIR_IMAGENES / nombre), imagen)
@@ -162,6 +222,22 @@ def main() -> None:
                                                      config=CONFIG_OCR)
         print(f"\n----- OCR columna {nombre.upper()} -----")
         print(textos[nombre].strip())
+
+    # =======================================================================
+    # PASO 4: Limpiar y formatear el resultado
+    # =======================================================================
+
+    # --- Paso 4.1: estructurar en filas -----------------------------------
+    # image_to_string pierde la posición: no sabemos a qué fila pertenece
+    # cada REMARK ni que "INITIATE" continúa la fila 00:15. Repetimos el OCR
+    # con image_to_data, que da las coordenadas de cada línea.
+    bloques = {nombre: unir_lineas_partidas(lineas_con_posicion(binaria, CONFIG_OCR))
+               for nombre, binaria in procesadas.items()}
+    filas = construir_filas(bloques["time"], bloques["event"], bloques["remarks"])
+
+    print(f"\n----- Tabla estructurada ({len(filas)} filas) -----")
+    for time, event, remarks in filas:
+        print(f"{time:>8} | {event:<45} | {remarks}")
 
 
 if __name__ == "__main__":
