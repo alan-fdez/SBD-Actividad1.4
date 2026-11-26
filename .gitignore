@@ -1,0 +1,16 @@
+# Entorno virtual (se recrea con `uv sync`)
+.venv/
+
+# Caché de Python
+__pycache__/
+*.pyc
+
+# Material original de la tarea (solo subimos la imagen que usamos, en data/)
+OCR/
+OCR.zip
+
+# Sistema / editores
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
