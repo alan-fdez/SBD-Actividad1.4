@@ -10,6 +10,7 @@ Uso:
 """
 
 import argparse
+import csv
 import difflib
 import os
 import re
@@ -27,6 +28,7 @@ from PIL import Image
 RAIZ = Path(__file__).resolve().parent.parent
 RUTA_IMAGEN = RAIZ / "data" / "apollo11_ascent_timeline.webp"
 DIR_IMAGENES = RAIZ / "output" / "images"
+RUTA_CSV = RAIZ / "output" / "resultado.csv"
 
 # ---------------------------------------------------------------------------
 # Coordenadas de la tabla (en píxeles de la imagen original, 1571x1196).
@@ -293,6 +295,19 @@ def main() -> None:
     print(f"\n----- Tabla limpia ({len(registros)} filas) -----")
     for r in registros:
         print(f"{r['time']:>7} | {r['actor']:<8} | {r['event']:<36} | {r['remarks']}")
+
+    # =======================================================================
+    # PASO 5: Guardar el resultado en un archivo de texto (CSV)
+    # =======================================================================
+    # - utf-8-sig: UTF-8 con BOM para que Excel muestre bien el "°".
+    # - newline="": evita líneas en blanco extra entre filas en Windows.
+    # - DictWriter entrecomilla solo los campos con comas (p. ej. el primer
+    #   REMARK), así esas comas no se confunden con separadores de columna.
+    with open(RUTA_CSV, "w", newline="", encoding="utf-8-sig") as f:
+        writer = csv.DictWriter(f, fieldnames=["time", "actor", "event", "remarks"])
+        writer.writeheader()
+        writer.writerows(registros)
+    print(f"\nCSV guardado en: {RUTA_CSV} ({len(registros)} filas)")
 
 
 if __name__ == "__main__":
