@@ -10,10 +10,14 @@ Uso:
 """
 
 import argparse
+import os
+import shutil
 from pathlib import Path
 
 import cv2
+import pytesseract
 from matplotlib import pyplot as plt
+from PIL import Image
 
 # ---------------------------------------------------------------------------
 # Rutas (relativas a la raíz del proyecto, funcionan desde cualquier carpeta)
@@ -41,6 +45,29 @@ COLUMNAS = {
     "event":   (281, 893),
     "remarks": (908, 1400),
 }
+
+
+def configurar_tesseract() -> str:
+    """Localiza el ejecutable de Tesseract y se lo indica a pytesseract.
+
+    Orden de búsqueda:
+      1. Variable de entorno TESSERACT_CMD (para otros equipos/rutas).
+      2. Tesseract en el PATH del sistema (Linux/macOS normalmente).
+      3. Ruta de instalación por defecto en Windows.
+    """
+    candidatos = [
+        os.environ.get("TESSERACT_CMD"),
+        shutil.which("tesseract"),
+        r"C:\Program Files\Tesseract-OCR\tesseract.exe",
+    ]
+    for ruta in candidatos:
+        if ruta and Path(ruta).is_file():
+            pytesseract.pytesseract.tesseract_cmd = ruta
+            return ruta
+    raise FileNotFoundError(
+        "No se encontró Tesseract. Instálalo o indica su ruta con la "
+        "variable de entorno TESSERACT_CMD."
+    )
 
 
 def preprocesar(imagen, escala: float = 2.0):
@@ -118,6 +145,23 @@ def main() -> None:
                           f"Columna {nombre.upper()} preprocesada", args.mostrar)
         print(f"Preprocesada {nombre}: {procesadas[nombre].shape}, "
               f"umbral Otsu = {umbral:.0f}")
+
+    # =======================================================================
+    # PASO 3: Conversión a string
+    # =======================================================================
+    print("\nTesseract:", configurar_tesseract())
+
+    # --psm 6: trata cada recorte como un único bloque de texto uniforme
+    # (por defecto Tesseract intenta detectar párrafos/columnas, cosa que
+    # aquí ya hemos resuelto al separar las columnas a mano).
+    CONFIG_OCR = "--psm 6"
+    textos = {}
+    for nombre, binaria in procesadas.items():
+        pil_img = Image.fromarray(binaria)          # array numpy -> imagen PIL
+        textos[nombre] = pytesseract.image_to_string(pil_img, lang="eng",
+                                                     config=CONFIG_OCR)
+        print(f"\n----- OCR columna {nombre.upper()} -----")
+        print(textos[nombre].strip())
 
 
 if __name__ == "__main__":
