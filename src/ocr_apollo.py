@@ -10,7 +10,9 @@ Uso:
 """
 
 import argparse
+import difflib
 import os
+import re
 import shutil
 from pathlib import Path
 
@@ -45,6 +47,15 @@ COLUMNAS = {
     "event":   (281, 893),
     "remarks": (908, 1400),
 }
+
+# Quién puede informar en el Flight Plan (glosario NASA):
+#   LCC = Launch Control Center, CDR = Commander,
+#   MCC = Mission Control Center, LMP = Lunar Module Pilot
+ACTORES_VALIDOS = ["LCC", "CDR", "MCC", "LMP"]
+
+# Uno o más prefijos "XXX:" al inicio del evento (con o sin espacio detrás,
+# p. ej. "MCC: CDR:REPORT ...") y el resto del texto.
+PATRON_ACTORES = re.compile(r"^((?:[A-Z0-9]{3}:\s*)+)(.*)$")
 
 
 def configurar_tesseract() -> str:
@@ -147,6 +158,42 @@ def construir_filas(tiempos: list[dict], *otras_columnas: list[dict]) -> list[li
     return filas
 
 
+def corregir_actor(actor: str) -> str:
+    """Corrige un actor mal leído buscando el más parecido entre los válidos.
+
+    La fuente del documento hace que Tesseract lea "CDR" como "COR". En vez
+    de escribir esa corrección a mano, se busca el actor válido más similar
+    (difflib): "COR" se parece un 67% a "CDR" y un 33% o menos al resto.
+    """
+    if actor in ACTORES_VALIDOS:
+        return actor
+    parecidos = difflib.get_close_matches(actor, ACTORES_VALIDOS, n=1, cutoff=0.6)
+    if parecidos:
+        print(f"  Corregido actor: {actor} -> {parecidos[0]}")
+        return parecidos[0]
+    print(f"  Aviso: actor desconocido '{actor}', se deja tal cual")
+    return actor
+
+
+def limpiar_fila(time: str, event: str, remarks: str) -> dict:
+    """Limpia una fila y separa el actor del evento."""
+    # Espacios múltiples -> uno solo
+    time, event, remarks = (re.sub(r"\s+", " ", s).strip() for s in (time, event, remarks))
+
+    # "- 00:09" -> "-00:09"
+    time = re.sub(r"^-\s+", "-", time)
+
+    # "LCC: CDR: REPORT LIFT-OFF" -> actor "LCC;CDR", event "REPORT LIFT-OFF"
+    actor = ""
+    coincidencia = PATRON_ACTORES.match(event)
+    if coincidencia:
+        actores = re.findall(r"([A-Z0-9]{3}):", coincidencia.group(1))
+        actor = ";".join(corregir_actor(a) for a in actores)
+        event = coincidencia.group(2).strip()
+
+    return {"time": time, "actor": actor, "event": event, "remarks": remarks}
+
+
 def guardar_y_mostrar(imagen, nombre: str, titulo: str, mostrar: bool) -> None:
     """Guarda la imagen en output/images/ y opcionalmente la muestra."""
     cv2.imwrite(str(DIR_IMAGENES / nombre), imagen)
@@ -238,6 +285,14 @@ def main() -> None:
     print(f"\n----- Tabla estructurada ({len(filas)} filas) -----")
     for time, event, remarks in filas:
         print(f"{time:>8} | {event:<45} | {remarks}")
+
+    # --- Paso 4.2: limpiar el texto y separar el actor --------------------
+    print("\n----- Limpieza -----")
+    registros = [limpiar_fila(*fila) for fila in filas]
+
+    print(f"\n----- Tabla limpia ({len(registros)} filas) -----")
+    for r in registros:
+        print(f"{r['time']:>7} | {r['actor']:<8} | {r['event']:<36} | {r['remarks']}")
 
 
 if __name__ == "__main__":
