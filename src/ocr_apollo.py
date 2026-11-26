@@ -43,6 +43,23 @@ COLUMNAS = {
 }
 
 
+def preprocesar(imagen, escala: float = 2.0):
+    """Prepara un recorte para el OCR: grises -> escalado -> binarizado Otsu.
+
+    - Grises: el color no aporta información para leer texto.
+    - Escalado: las letras miden ~17 px de alto; Tesseract rinde mejor con
+      ~30 px, así que se duplica el tamaño (INTER_CUBIC suaviza los bordes).
+    - Otsu: calcula automáticamente el umbral que separa tinta (oscuro) de
+      papel (claro) a partir del histograma, y deja la imagen en blanco/negro.
+    """
+    gris = cv2.cvtColor(imagen, cv2.COLOR_BGR2GRAY)
+    grande = cv2.resize(gris, None, fx=escala, fy=escala,
+                        interpolation=cv2.INTER_CUBIC)
+    umbral, binaria = cv2.threshold(grande, 0, 255,
+                                    cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+    return binaria, umbral
+
+
 def guardar_y_mostrar(imagen, nombre: str, titulo: str, mostrar: bool) -> None:
     """Guarda la imagen en output/images/ y opcionalmente la muestra."""
     cv2.imwrite(str(DIR_IMAGENES / nombre), imagen)
@@ -92,6 +109,15 @@ def main() -> None:
         guardar_y_mostrar(columnas[nombre], f"02_{i}_columna_{nombre}.png",
                           f"Columna {nombre.upper()}", args.mostrar)
         print(f"Columna {nombre}:", columnas[nombre].shape)
+
+    # --- Paso 2.4: preprocesar cada columna -------------------------------
+    procesadas = {}
+    for i, (nombre, col) in enumerate(columnas.items(), start=1):
+        procesadas[nombre], umbral = preprocesar(col)
+        guardar_y_mostrar(procesadas[nombre], f"03_{i}_preprocesada_{nombre}.png",
+                          f"Columna {nombre.upper()} preprocesada", args.mostrar)
+        print(f"Preprocesada {nombre}: {procesadas[nombre].shape}, "
+              f"umbral Otsu = {umbral:.0f}")
 
 
 if __name__ == "__main__":
